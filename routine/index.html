@@ -227,7 +227,7 @@
   var S = {
     mode: 'local', code: '', nickname: '',
     loading: true, loadError: '',
-    today: kstToday(), days: [], dayCount: 0,
+    today: kstToday(), days: [], dayCount: 0, total: 0,
     checks: { market: false, news: false, calm: false },
     codeMsg: '', codeWarn: false, connecting: false,
     img: { key: '', url: '', blob: null, busy: '' }
@@ -238,11 +238,15 @@
   /* ---------- 이 기기 저장 ---------- */
   function localAll() { try { return JSON.parse(sget('ul:checks') || '{}') || {}; } catch (e) { return {}; } }
   function localStats() {
-    var all = localAll(), today = kstToday(), month = today.slice(0, 7), days = [];
-    Object.keys(all).forEach(function (d) { if (d.indexOf(month) === 0 && all[d] && all[d].news) days.push(d); });
+    var all = localAll(), today = kstToday(), month = today.slice(0, 7), days = [], total = 0;
+    Object.keys(all).forEach(function (d) {
+      if (!all[d] || !all[d].news) return;
+      total++;
+      if (d.indexOf(month) === 0) days.push(d);
+    });
     days.sort();
     var c = all[today] || {};
-    return { ok: true, today: today, days: days, dayCount: days.length,
+    return { ok: true, today: today, days: days, dayCount: days.length, total: total,
       checks: { market: !!c.market, news: !!c.news, calm: !!c.calm } };
   }
   function localSet(checks) {
@@ -271,9 +275,10 @@
     S.today = st.today || kstToday();
     S.days = st.days || [];
     S.dayCount = st.dayCount || S.days.length;
+    S.total = typeof st.total === 'number' ? st.total : S.dayCount;
     S.checks = st.checks || { market: false, news: false, calm: false };
     if (st.nickname) S.nickname = st.nickname;
-    Q.confirmed = { checks: S.checks, days: S.days, dayCount: S.dayCount };
+    Q.confirmed = { checks: S.checks, days: S.days, dayCount: S.dayCount, total: S.total };
   }
 
   function marketSeen() { return sget('ul:market:' + kstToday()) === '1'; }
@@ -320,8 +325,8 @@
     var newsOn = next.news && !S.checks.news;
     S.checks = next;
     var has = S.days.indexOf(S.today) >= 0;
-    if (next.news && !has) S.days = S.days.concat([S.today]).sort();
-    if (!next.news && has) S.days = S.days.filter(function (d) { return d !== S.today; });
+    if (next.news && !has) { S.days = S.days.concat([S.today]).sort(); S.total++; }
+    if (!next.news && has) { S.days = S.days.filter(function (d) { return d !== S.today; }); S.total = Math.max(0, S.total - 1); }
     S.dayCount = S.days.length;
     render();
     if (newsOn && !quiet) {
@@ -342,7 +347,7 @@
       return st;
     }).then(function (st) {
       Q.busy = false;
-      Q.confirmed = { checks: st.checks, days: st.days, dayCount: st.dayCount };
+      Q.confirmed = { checks: st.checks, days: st.days, dayCount: st.dayCount, total: typeof st.total === 'number' ? st.total : st.dayCount };
       if (Q.want !== sent) { flush(); return; }
       Q.want = null;
       applyStats(st); render();
@@ -354,7 +359,7 @@
         load();
         return;
       }
-      if (Q.confirmed) { S.checks = Q.confirmed.checks; S.days = Q.confirmed.days; S.dayCount = Q.confirmed.dayCount; }
+      if (Q.confirmed) { S.checks = Q.confirmed.checks; S.days = Q.confirmed.days; S.dayCount = Q.confirmed.dayCount; S.total = Q.confirmed.total; }
       render();
       toast('저장하지 못했어요. 잠시 후 다시 눌러 주세요');
     });
@@ -448,12 +453,13 @@
     if (S.loading) { el.innerHTML = '<div class="box stamp-empty"><span>불러오는 중…</span></div>'; return; }
     if (!S.checks.news) {
       el.innerHTML = '<div class="box stamp-empty"><b>데일리뉴스를 체크하면 도장이 찍혀요</b>' +
-        '<span>' + ymd(S.today).m + '월 ' + (S.dayCount + 1) + '번째 인증 도장이 기다리고 있어요.</span></div>';
+        '<span>' + (S.total ? '누적 ' + (S.total + 1) + '번째' : '첫 번째') + ' 인증 도장이 기다리고 있어요.' +
+        (isMilestone(S.total + 1) ? ' 이번엔 금색 기념 도장이에요!' : '') + '</span></div>';
       return;
     }
     var key = imgKey();
     if (S.img.key === key && S.img.url) {
-      el.innerHTML = '<img class="stamp-img" id="stampImg" alt="' + esc(ymd(S.today).m + '월 ' + S.dayCount + '번째 인증, 참 잘했어요') + '" src="' + S.img.url + '">' +
+      el.innerHTML = '<img class="stamp-img" id="stampImg" alt="' + esc(titleText() + ', 참 잘했어요') + '" src="' + S.img.url + '">' +
         '<div class="row2"><button class="btn ghost" id="aImg" type="button">도장 이미지 저장</button>' +
         '<button class="btn ghost" id="aCopy" type="button">인증 글 양식 복사</button></div>' +
         '<p class="hint">이미지를 길게 눌러도 저장돼요.</p>';
@@ -487,7 +493,7 @@
     $('cal').innerHTML = h + '</div>';
     $('calTitle').textContent = t.m + '월 기록';
     $('calSec').hidden = !S.loading && !!S.checks.news;
-    $('calsum').innerHTML = S.loading ? '' : t.m + '월 데일리뉴스 인증 <b>' + S.dayCount + '일</b>';
+    $('calsum').innerHTML = S.loading ? '' : t.m + '월 데일리뉴스 인증 <b>' + S.dayCount + '일</b> · 누적 <b>' + S.total + '일</b>';
   }
 
   function render() {
@@ -502,7 +508,7 @@
   /* ---------- 인증 글 양식 ---------- */
   function copyTemplate() {
     var t = ymd(S.today);
-    var text = t.m + '/' + t.d + ' 데일리뉴스 인증 (' + t.m + '월 ' + S.dayCount + '번째)\n\n' +
+    var text = t.m + '/' + t.d + ' 데일리뉴스 인증 (' + titleText() + ')\n\n' +
       '오늘 읽은 뉴스: \n사실 한 가지: \n내가 느낀 것: \n';
     var ok = function () { toast('양식을 복사했어요. 카페 글쓰기에 붙여 넣어 주세요'); };
     var fallback = function () {
@@ -518,7 +524,13 @@
 
   /* ---------- 도장 이미지 ---------- */
   var FF = 'Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
-  function imgKey() { return JSON.stringify([S.today, S.nickname, S.dayCount, S.days, S.checks]); }
+  function imgKey() { return JSON.stringify([S.today, S.nickname, S.dayCount, S.total, S.days, S.checks]); }
+  function isMilestone(n) { return n === 10 || n === 30 || n === 50 || (n >= 100 && n % 100 === 0); }
+  function titleText() { return S.total <= 1 ? '첫 번째 인증' : '누적 ' + S.total + '번째 인증'; }
+  var THEME = {
+    red: { main: '#d63b3b', dots: '#ffd6d6', text: '#d63b3b', rib: [['#c23434', '#8f2121'], ['#d63b3b', '#a92a2a']] },
+    gold: { main: '#dba22a', dots: '#fff1c4', text: '#b5770e', rib: [['#e6ae36', '#a86f0f'], ['#f0bd45', '#bf8414']] }
+  };
   function rrect(x, X, Y, W, H, r) {
     x.beginPath();
     x.moveTo(X + r, Y); x.lineTo(X + W - r, Y); x.quadraticCurveTo(X + W, Y, X + W, Y + r);
@@ -546,7 +558,7 @@
     x.quadraticCurveTo(cx - r * 0.16, cy - r * 0.16, cx, cy - r);
     x.fillStyle = color; x.fill();
   }
-  function ribbons(x, cx, cy, R) {
+  function ribbons(x, cx, cy, R, th) {
     var tail = function (dir, c1, c2) {
       x.beginPath();
       x.moveTo(cx + dir * R * 0.18, cy + R * 0.55);
@@ -559,26 +571,26 @@
       g.addColorStop(0, c1); g.addColorStop(1, c2);
       x.fillStyle = g; x.fill();
     };
-    tail(-1, '#c23434', '#8f2121');
-    tail(1, '#d63b3b', '#a92a2a');
+    tail(-1, th.rib[0][0], th.rib[0][1]);
+    tail(1, th.rib[1][0], th.rib[1][1]);
   }
-  function rosette(x, cx, cy, R) {
+  function rosette(x, cx, cy, R, th) {
     var i, a;
-    x.fillStyle = '#d63b3b';
+    x.fillStyle = th.main;
     for (i = 0; i < 24; i++) {
       a = i / 24 * Math.PI * 2;
       x.beginPath(); x.arc(cx + Math.cos(a) * R * 0.98, cy + Math.sin(a) * R * 0.98, R * 0.14, 0, Math.PI * 2); x.fill();
     }
     x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.fill();
-    x.fillStyle = '#ffd6d6';
+    x.fillStyle = th.dots;
     for (i = 0; i < 36; i++) {
       a = i / 36 * Math.PI * 2;
       x.beginPath(); x.arc(cx + Math.cos(a) * R * 0.92, cy + Math.sin(a) * R * 0.92, R * 0.018, 0, Math.PI * 2); x.fill();
     }
     x.beginPath(); x.arc(cx, cy, R * 0.84, 0, Math.PI * 2); x.fillStyle = '#ffffff'; x.fill();
-    x.beginPath(); x.arc(cx, cy, R * 0.77, 0, Math.PI * 2); x.strokeStyle = '#d63b3b'; x.lineWidth = R * 0.025; x.stroke();
+    x.beginPath(); x.arc(cx, cy, R * 0.77, 0, Math.PI * 2); x.strokeStyle = th.main; x.lineWidth = R * 0.025; x.stroke();
     x.save();
-    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#d63b3b';
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = th.text;
     x.font = '800 ' + Math.round(R * 0.5) + 'px ' + FF; x.fillText('참', cx, cy - R * 0.2);
     x.font = '800 ' + Math.round(R * 0.3) + 'px ' + FF; x.fillText('잘했어요', cx, cy + R * 0.3);
     x.restore();
@@ -617,6 +629,7 @@
   /* 왕관 달린 '참 잘했어요' 배지. 차지하는 높이를 돌려줘요 */
   function badge(x, cx, top, draw) {
     var R = 150, ch = R * 0.64, cw = R * 1.2, cy = top + ch + R * 0.74;
+    var gold = isMilestone(S.total), th = gold ? THEME.gold : THEME.red;
     if (draw) {
       [[cx - R * 1.55, cy - R * 0.55, 26], [cx + R * 1.5, cy - R * 0.95, 32], [cx + R * 1.62, cy + R * 0.35, 18],
        [cx - R * 1.38, cy + R * 0.62, 16], [cx - R * 0.95, top + 8, 14]].forEach(function (s) { sparkle(x, s[0], s[1], s[2], '#f3b833'); });
@@ -625,11 +638,30 @@
        [cx + R * 1.1, cy + R * 0.95, 7, '#f3b833'], [cx - R * 1.05, cy + R * 1.15, 6, '#1f6f4a']].forEach(function (d) {
         x.beginPath(); x.arc(d[0], d[1], d[2], 0, Math.PI * 2); x.fillStyle = d[3]; x.fill();
       });
-      ribbons(x, cx, cy, R);
-      rosette(x, cx, cy, R);
+      if (gold) {
+        [[cx - R * 1.9, cy - R * 0.2, 20], [cx + R * 1.92, cy + R * 0.75, 22], [cx + R * 0.95, top + 4, 16],
+         [cx - R * 1.7, cy + R * 1.05, 20]].forEach(function (s) { sparkle(x, s[0], s[1], s[2], '#f3b833'); });
+      }
+      ribbons(x, cx, cy, R, th);
+      rosette(x, cx, cy, R, th);
       crown(x, cx, top, cw, ch);
     }
-    return ch + R * 0.74 + R * 1.66;
+    var hgt = ch + R * 0.74 + R * 1.66;
+    if (gold) {
+      var label = S.total + '회 달성 기념 도장';
+      x.font = '800 30px ' + FF;
+      var lw = x.measureText(label).width + 56, ly = top + hgt + 22;
+      if (draw) {
+        rrect(x, cx - lw / 2, ly, lw, 54, 27);
+        var gp = x.createLinearGradient(0, ly, 0, ly + 54);
+        gp.addColorStop(0, '#f3c04a'); gp.addColorStop(1, '#c98a16');
+        x.fillStyle = gp; x.fill();
+        x.save(); x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#ffffff';
+        x.fillText(label, cx, ly + 28); x.restore();
+      }
+      hgt += 22 + 54;
+    }
+    return hgt;
   }
   function paint(x, draw, H) {
     var W = 1080, P = 56, I = 68, L = P + I, R = W - L, TW = R - L, y = P + I, CX = W / 2;
@@ -655,19 +687,22 @@
       if (draw) { x.textAlign = 'center'; x.font = '600 36px ' + FF; x.fillStyle = '#6f6f6b'; x.fillText(S.nickname + '님의', CX, y + 22); x.textAlign = 'left'; }
       y += 44 + 8;
     }
-    // 12월 N번째 인증 (가운데)
-    var a = t.m + '월 ', b = String(S.dayCount), c = '번째 인증';
-    x.font = '800 64px ' + FF; var wa = x.measureText(a).width, wc = x.measureText(c).width;
+    // 누적 N번째 인증 (크게) + 이번 달 M일째 (작게)
+    var a = S.total <= 1 ? '' : '누적 ', b = S.total <= 1 ? '첫' : String(S.total), c = S.total <= 1 ? ' 번째 인증' : '번째 인증';
+    x.font = '800 60px ' + FF; var wa = x.measureText(a).width, wc = x.measureText(c).width;
     x.font = '800 128px ' + FF; var wb = x.measureText(b).width;
     var sx = CX - (wa + wb + wc + 10) / 2;
     if (draw) {
       x.textBaseline = 'alphabetic';
-      x.font = '800 64px ' + FF; x.fillStyle = '#1c1c1c'; x.fillText(a, sx, y + 112);
+      x.font = '800 60px ' + FF; x.fillStyle = '#1c1c1c'; x.fillText(a, sx, y + 112);
       x.font = '800 128px ' + FF; x.fillStyle = '#1f6f4a'; x.fillText(b, sx + wa, y + 112);
-      x.font = '800 64px ' + FF; x.fillStyle = '#1c1c1c'; x.fillText(c, sx + wa + wb + 10, y + 112);
+      x.font = '800 60px ' + FF; x.fillStyle = '#1c1c1c'; x.fillText(c, sx + wa + wb + 10, y + 112);
       x.textBaseline = 'middle';
+      x.textAlign = 'center'; x.font = '600 32px ' + FF; x.fillStyle = '#6f6f6b';
+      x.fillText(t.m + '월 인증 ' + S.dayCount + '일째', CX, y + 112 + 46);
+      x.textAlign = 'left';
     }
-    y += 112 + 44;
+    y += 112 + 46 + 44;
     // 구분선
     if (draw) { x.fillStyle = '#e6e4df'; x.fillRect(L, y, TW, 2); }
     y += 2 + 36;
