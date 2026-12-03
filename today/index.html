@@ -58,6 +58,7 @@
   .dot { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--ink); border: 2px solid #fff; box-shadow: 0 0 0 1px var(--ink); }
   .ends { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11px; color: var(--faint); }
   .pos { margin-top: 6px; font-size: 12px; color: var(--sub); }
+  .src { margin-top: 4px; font-size: 11px; color: var(--faint); }
 
   .list { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
   .row { display: grid; grid-template-columns: 1fr auto 92px; align-items: center; gap: 10px; padding: 12px 14px; border-top: 1px solid var(--line); }
@@ -123,7 +124,7 @@
 
   <footer>
     <div id="updated"></div>
-    <div>데이터: Yahoo Finance(지연 시세), 한국예탁결제원. 고점은 최근 10년(상장 후) 종가 기준 최고치예요.</div>
+    <div><span id="srcline">데이터: Yahoo Finance(지연 시세), 한국예탁결제원.</span> 고점은 최근 10년(상장 후) 종가 기준 최고치예요.</div>
     <div>투자 권유가 아닌 참고용 정보입니다. 매일 오전 7시(한국 시간) 무렵 갱신돼요.</div>
     <div>휴대폰 홈 화면에 추가해 두면 매일 아침 한 번에 열 수 있어요.</div>
   </footer>
@@ -188,8 +189,11 @@
     return (+p[1]) + '월 ' + (+p[2]) + '일(' + w + ')';
   }
   var BASIS = '';
+  var SRC_SEOUL = '서울 외환시장 종가', SRC_TREASURY = '미국 재무부';
+  // 환율은 서울 종가로 받을 때만 날짜를 비교해요 (해외 시세는 시간대가 달라서 제외)
+  function dated(r) { return r.key !== 'KRW=X' || r.src === SRC_SEOUL; }
   function staleTag(r) {
-    if (!r.date || !BASIS || r.date >= BASIS) return '';
+    if (!dated(r) || !r.date || !BASIS || r.date >= BASIS) return '';
     var p = r.date.split('-');
     return '<span class="stale">' + (+p[1]) + '/' + (+p[2]) + ' 기준</span>';
   }
@@ -219,13 +223,17 @@
     var lo = isFx ? fmt(r.lo, 0) + '원' : fmt(r.lo, 2) + '%';
     var hi = isFx ? fmt(r.hi, 0) + '원' : fmt(r.hi, 2) + '%';
     var p = r.pos === null ? 50 : Math.max(0, Math.min(100, r.pos));
+    var src = r.src === SRC_SEOUL ? '서울 외환시장 종가(오후 3시 30분)'
+      : r.src === SRC_TREASURY ? '미국 재무부 고시 금리'
+      : isFx ? '해외 시세 · 갱신 시점 기준' : '';
     return '<div class="card">' +
-      '<div class="name">' + esc(r.name) + (isFx ? '' : staleTag(r)) + '</div>' +
+      '<div class="name">' + esc(r.name) + staleTag(r) + '</div>' +
       '<div class="top"><div class="value">' + val + '</div>' +
       '<div class="chg ' + dir(r.chg) + '">' + chg + '</div></div>' +
       '<div class="range"><div class="bar"><span class="dot" style="left:' + p + '%"></span></div>' +
       '<div class="ends"><span>1년 최저 ' + lo + '</span><span>1년 최고 ' + hi + '</span></div>' +
       '<div class="pos">' + posText(r.pos) + '</div></div>' +
+      (src ? '<div class="src">' + src + '</div>' : '') +
     '</div>';
   }
 
@@ -273,7 +281,7 @@
         return {
           group: r[0].trim(), key: r[1].trim(), name: r[2].trim(),
           value: num(r[3]), chg: num(r[4]), pct: num(r[5]), dd: num(r[6]),
-          pos: num(r[7]), lo: num(r[8]), hi: num(r[9]), date: (r[10] || '').trim()
+          pos: num(r[7]), lo: num(r[8]), hi: num(r[9]), date: (r[10] || '').trim(), src: (r[11] || '').trim()
         };
       });
       var idx = items.filter(function (r) { return r.group === 'index'; });
@@ -286,8 +294,16 @@
         if (r.key !== 'KRW=X' && /^\d{4}-\d{2}-\d{2}$/.test(r.date) && r.date > BASIS) BASIS = r.date;
       });
       var basisDate = BASIS;
+      var fx = items.filter(function (r) { return r.key === 'KRW=X'; })[0];
+      var fxSeoul = !!fx && fx.src === SRC_SEOUL;
       document.getElementById('basis').textContent =
-        (basisDate ? dateLabel(basisDate) + ' 미국장 마감 기준' : '') + ' · 환율은 갱신 시점 기준';
+        (basisDate ? dateLabel(basisDate) + ' 미국장 마감 기준' : '') +
+        (fxSeoul ? ' · 환율은 서울 외환시장 종가 기준' : ' · 환율은 갱신 시점 기준');
+      var srcs = ['Yahoo Finance(지연 시세)'];
+      if (items.some(function (r) { return r.src === SRC_TREASURY; })) srcs.push('미국 재무부');
+      if (fxSeoul) srcs.push('한국은행');
+      srcs.push('한국예탁결제원');
+      document.getElementById('srcline').textContent = '데이터: ' + srcs.join(', ') + '.';
       if (updated) document.getElementById('updated').textContent = '마지막 갱신: ' + updated + ' (한국 시간)';
 
       var notes = [];
@@ -295,8 +311,8 @@
       if (updAt && !isNaN(updAt) && Date.now() - updAt.getTime() > 30 * 3600 * 1000) {
         notes.push('자동 갱신이 늦어지고 있어요. 지금 보이는 숫자는 최신이 아닐 수 있어요.');
       }
-      var staleCount = items.filter(function (r) { return r.key !== 'KRW=X' && r.date && r.date < BASIS; }).length;
-      if (staleCount) notes.push('일부 항목은 데이터를 새로 받지 못해 이전 거래일 기준으로 보여요.');
+      var staleCount = items.filter(function (r) { return dated(r) && r.date && r.date < BASIS; }).length;
+      if (staleCount) notes.push('일부 항목은 휴장이나 갱신 지연으로 이전 거래일 기준으로 보여요.');
       if (notes.length) {
         var nb = document.getElementById('notice');
         nb.textContent = notes.join(' ');
