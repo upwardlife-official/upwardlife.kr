@@ -33,6 +33,8 @@
   main { max-width: 560px; margin: 0 auto; padding: 28px 18px 40px; }
 
   header { margin-bottom: 22px; }
+  .back { display: inline-block; margin-bottom: 12px; font-size: 13px; color: var(--sub); text-decoration: none; }
+  .back[hidden] { display: none; }
   .brand { font-size: 12px; letter-spacing: 0.02em; color: var(--sub); }
   h1 { margin: 6px 0 6px; font-size: 26px; font-weight: 800; letter-spacing: -0.03em; }
   .basis { margin: 0; font-size: 13px; color: var(--sub); }
@@ -105,6 +107,7 @@
 <body>
 <main>
   <header>
+    <a class="back" id="back" href="/routine/" hidden>← 우상향 루틴으로</a>
     <div class="brand">광화문금융러 × 우상향하는 삶</div>
     <h1>오늘의 미국 시장</h1>
     <p class="basis" id="basis">불러오는 중…</p>
@@ -128,6 +131,18 @@
 
 <script>
 (function () {
+  // 우상향 루틴: 오늘 이 페이지를 봤다는 표시 (이 기기에만 저장)
+  try {
+    var kp = {};
+    new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' })
+      .formatToParts(new Date()).forEach(function (x) { kp[x.type] = x.value; });
+    localStorage.setItem('ul:market:' + kp.year + '-' + kp.month + '-' + kp.day, '1');
+  } catch (e) {}
+  if (/\/routine/.test(document.referrer || '')) {
+    var back = document.getElementById('back');
+    if (back) back.hidden = false;
+  }
+
   var BASE = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQe5ate-FIsybuioBJvpwZpQjSttiYgZ4ZP-CfHBVDNiiwGWERh0kh8YduxP93ZcaWUfJ7I4v-PiNpf/pub';
   var TODAY_URL = BASE + '?gid=343701838&single=true&output=csv';
   var SECTOR_URL = BASE + '?gid=1936881786&single=true&range=A21:D37&output=csv';
