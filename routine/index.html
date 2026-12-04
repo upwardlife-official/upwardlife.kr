@@ -277,7 +277,10 @@
     S.dayCount = st.dayCount || S.days.length;
     S.total = typeof st.total === 'number' ? st.total : S.dayCount;
     S.checks = st.checks || { market: false, news: false, calm: false };
-    if (st.nickname) S.nickname = st.nickname;
+    if (st.nickname) {
+      S.nickname = st.nickname;
+      if (S.code) sset('ul:nick', S.code + '|' + st.nickname); // 다음에 열 때 바로 보이게
+    }
     Q.confirmed = { checks: S.checks, days: S.days, dayCount: S.dayCount, total: S.total };
   }
 
@@ -295,7 +298,7 @@
     }
     apiGet(S.code).then(function (st) {
       if (!st.ok) {
-        sdel('ul:code');
+        sdel('ul:code'); sdel('ul:nick');
         S.mode = 'local'; S.code = ''; S.nickname = '';
         S.codeMsg = '연결돼 있던 코드를 더 이상 쓸 수 없어요. 코드를 다시 확인해 주세요.'; S.codeWarn = true;
         applyStats(localStats());
@@ -354,7 +357,7 @@
     }, function (err) {
       Q.busy = false; Q.want = null;
       if (err && err.message === 'invalid_code') {
-        sdel('ul:code'); S.mode = 'local'; S.code = ''; S.nickname = '';
+        sdel('ul:code'); sdel('ul:nick'); S.mode = 'local'; S.code = ''; S.nickname = '';
         S.codeMsg = '코드를 다시 확인해 주세요.'; S.codeWarn = true;
         load();
         return;
@@ -388,7 +391,7 @@
     });
   }
   function disconnect() {
-    sdel('ul:code');
+    sdel('ul:code'); sdel('ul:nick');
     S.mode = 'local'; S.code = ''; S.nickname = '';
     S.codeMsg = ''; S.codeWarn = false;
     load();
@@ -398,7 +401,8 @@
   function renderCode() {
     var el = $('codebar'), h = '';
     if (S.mode === 'remote') {
-      h = '<div class="who"><div><span class="nm">' + esc(S.nickname || '회원') + '님의 루틴</span>' +
+      var who = S.nickname ? esc(S.nickname) + '님의 루틴' : S.loading ? '불러오는 중…' : '내 루틴';
+      h = '<div class="who"><div><span class="nm">' + who + '</span>' +
         '<span class="cd">' + esc(maskCode(S.code)) + '</span></div>' +
         '<button class="linkbtn" id="codeChange" type="button">코드 변경</button></div>' +
         '<p class="hint">체크 기록이 이 코드로 저장돼요. 폰을 바꿔도 코드만 넣으면 그대로 이어져요.</p>';
@@ -812,7 +816,11 @@
       if (q.has('c') || q.has('code')) history.replaceState(null, '', location.pathname);
     } catch (e) {}
     var saved = normCode(sget('ul:code'));
-    if (saved) { S.mode = 'remote'; S.code = saved; }
+    if (saved) {
+      S.mode = 'remote'; S.code = saved;
+      var nk = sget('ul:nick') || '';
+      if (nk.indexOf(saved + '|') === 0) S.nickname = nk.slice(saved.length + 1);
+    }
     load();
     var refresh = function () {
       if (kstToday() !== S.today) { load(); return; }
