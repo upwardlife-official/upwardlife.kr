@@ -189,9 +189,9 @@
     return (+p[1]) + '월 ' + (+p[2]) + '일(' + w + ')';
   }
   var BASIS = '';
-  var SRC_SEOUL = '서울 외환시장 종가', SRC_TREASURY = '미국 재무부';
-  // 환율은 서울 종가로 받을 때만 날짜를 비교해요 (해외 시세는 시간대가 달라서 제외)
-  function dated(r) { return r.key !== 'KRW=X' || r.src === SRC_SEOUL; }
+  var SRC_EXIM = '수출입은행 매매기준율', SRC_TREASURY = '미국 재무부';
+  // 환율은 수출입은행 고시로 받을 때만 날짜를 비교해요 (해외 시세는 시간대가 달라서 제외)
+  function dated(r) { return r.key !== 'KRW=X' || r.src === SRC_EXIM; }
   function staleTag(r) {
     if (!dated(r) || !r.date || !BASIS || r.date >= BASIS) return '';
     var p = r.date.split('-');
@@ -223,7 +223,8 @@
     var lo = isFx ? fmt(r.lo, 0) + '원' : fmt(r.lo, 2) + '%';
     var hi = isFx ? fmt(r.hi, 0) + '원' : fmt(r.hi, 2) + '%';
     var p = r.pos === null ? 50 : Math.max(0, Math.min(100, r.pos));
-    var src = r.src === SRC_SEOUL ? '서울 외환시장 종가(오후 3시 30분)'
+    var src = r.src === SRC_EXIM ? '한국수출입은행 고시 매매기준율' +
+        (/^\d{4}-\d{2}-\d{2}$/.test(r.date) ? ' · ' + (+r.date.slice(5, 7)) + '/' + (+r.date.slice(8)) + ' 고시' : '')
       : r.src === SRC_TREASURY ? '미국 재무부 고시 금리'
       : isFx ? '해외 시세 · 갱신 시점 기준' : '';
     return '<div class="card">' +
@@ -295,13 +296,13 @@
       });
       var basisDate = BASIS;
       var fx = items.filter(function (r) { return r.key === 'KRW=X'; })[0];
-      var fxSeoul = !!fx && fx.src === SRC_SEOUL;
+      var fxExim = !!fx && fx.src === SRC_EXIM;
       document.getElementById('basis').textContent =
         (basisDate ? dateLabel(basisDate) + ' 미국장 마감 기준' : '') +
-        (fxSeoul ? ' · 환율은 서울 외환시장 종가 기준' : ' · 환율은 갱신 시점 기준');
+        (fxExim ? ' · 환율은 수출입은행 매매기준율 기준' : ' · 환율은 갱신 시점 기준');
       var srcs = ['Yahoo Finance(지연 시세)'];
       if (items.some(function (r) { return r.src === SRC_TREASURY; })) srcs.push('미국 재무부');
-      if (fxSeoul) srcs.push('한국은행');
+      if (fxExim) srcs.push('한국수출입은행');
       srcs.push('한국예탁결제원');
       document.getElementById('srcline').textContent = '데이터: ' + srcs.join(', ') + '.';
       if (updated) document.getElementById('updated').textContent = '마지막 갱신: ' + updated + ' (한국 시간)';
